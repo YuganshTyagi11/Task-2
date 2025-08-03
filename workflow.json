@@ -1,0 +1,104 @@
+{
+  "name": "WhatsApp Google Drive Assistant",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "whatsapp-webhook",
+        "options": {}
+      },
+      "name": "Webhook Inbound",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "functionCode": "-- parse incoming WhatsApp text\nconst text = $json['Body'].trim();\nconst from = $json['From'];\nconst parts = text.split(/\\s+/);\nconst command = parts[0].toUpperCase();\nconst rest = parts.slice(1).join(' ');\nreturn [{ json: { command, rest, from } }];"
+      },
+      "name": "Parse Command",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [
+        450,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "functionCode": "-- simple router\nconst cmd = $json.command;\nif (cmd === 'LIST') return [{ json: { action: 'LIST', path: $json.rest || '/ProjectX' } }];\nif (cmd === 'SUMMARY') return [{ json: { action: 'SUMMARY', path: $json.rest || '/ProjectX' } }];\nif (cmd === 'DELETE') return [{ json: { action: 'DELETE', path: $json.rest } }];\nif (cmd === 'MOVE') { const parts = $json.rest.split(/\\s+/); return [{ json: { action: 'MOVE', source: parts[0], dest: parts[1] } }]; }\nreturn [{ json: { action: 'UNKNOWN' } }];"
+      },
+      "name": "Router",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [
+        650,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "list",
+        "path": "={{$json.path}}"
+      },
+      "name": "List Files",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 1,
+      "position": [
+        850,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "requestMethod": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "options": {},
+        "headers": {
+          "Authorization": "Bearer {{YOUR_OPENAI_API_KEY}}",
+          "Content-Type": "application/json"
+        },
+        "body": "{\"model\": \"gpt-4o\", \"messages\": [{\"role\": \"user\", \"content\": \"Summarize the following in 4 bullet points: {{$json.fileContent}}\"}], \"temperature\": 0.3}"
+      },
+      "name": "AI Summarize",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 2,
+      "position": [
+        1250,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "from": "whatsapp:+14155238886",
+        "to": "={{$json.to}}",
+        "body": "={{$json.body}}"
+      },
+      "name": "Send WhatsApp",
+      "type": "n8n-nodes-base.twilio",
+      "typeVersion": 1,
+      "position": [
+        1650,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "sheetId": "<YOUR_SHEET_ID>",
+        "range": "Sheet1!A1",
+        "data": "={{[ $now.format('YYYY-MM-DD HH:mm:ss'), $json.from, $json.command, $json.rest, $json.status || '', $json.body || '' ]}}"
+      },
+      "name": "Audit Log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 1,
+      "position": [
+        1650,
+        550
+      ]
+    }
+  ],
+  "connections": {}
+}
